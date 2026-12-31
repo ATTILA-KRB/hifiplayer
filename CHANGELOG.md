@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- macOS version (Apple silicon, macOS 11 or later). CoreAudio Exclusive output takes the DAC for HiFi Player alone and switches it to each track's own sample rate and bit depth, with gapless playback and DoP. Media keys, Now Playing, the Dock and the menu bar are supported, and accounts are kept in the Keychain. Native DSD stays Windows-only, because it needs ASIO.
+
+### Fixed
+- `._` files that Macs leave on shared drives no longer show up as unreadable tracks.
+
 ## [1.3.4] - 2026-10-31
 
 ### Fixed

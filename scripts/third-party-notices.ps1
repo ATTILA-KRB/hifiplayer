@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
+$meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc --filter-platform aarch64-apple-darwin | ConvertFrom-Json
 $ours = @('hifiplayer', 'hifiplayer-app')
 $rust = $meta.packages |
     Where-Object { $ours -notcontains $_.name } |

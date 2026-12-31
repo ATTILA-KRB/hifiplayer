@@ -4,15 +4,15 @@
 
 # HiFi Player
 
-### Bit-perfect music player for Windows
+### Bit-perfect music player for Windows and macOS
 
-*An audiophile player that sends your music to the DAC exactly as it was recorded: native DSD over ASIO, WASAPI Exclusive, gapless playback, a fast music library and Spotify Connect, in a clean Roon-style interface.*
+*An audiophile player that sends your music to the DAC exactly as it was recorded: native DSD over ASIO, WASAPI Exclusive, CoreAudio Exclusive on the Mac, gapless playback, a fast music library and Spotify Connect, in a clean Roon-style interface.*
 
 <br />
 
 [![Release](https://img.shields.io/badge/release-v1.1.0-8b5cf6?style=for-the-badge&logo=github)](../../releases)
 [![License](https://img.shields.io/badge/license-GPLv3-38bdf8?style=for-the-badge)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-22c55e?style=for-the-badge&logo=windows)](#-download)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-22c55e?style=for-the-badge)](#-download)
 <br />
 [![Rust](https://img.shields.io/badge/engine-Rust-f97316?style=for-the-badge&logo=rust)](src)
 [![Tauri](https://img.shields.io/badge/app-Tauri%202%20%2B%20React-eab308?style=for-the-badge&logo=tauri)](app)
@@ -35,7 +35,7 @@
 <td width="50%" valign="top">
 
 ### 🎧 Audiophile Playback
-- **Bit-perfect output:** ASIO (direct driver access) and WASAPI Exclusive bypass the Windows mixer. No resampling, no volume or EQ processing, ever.
+- **Bit-perfect output:** ASIO (direct driver access) and WASAPI Exclusive bypass the Windows mixer; on a Mac, CoreAudio in exclusive (hog) mode bypasses the system mixer. No resampling, no volume or EQ processing, ever.
 - **Native DSD:** DSD64 up to DSD512 straight to the DAC over ASIO, with DoP and DSD→PCM fallbacks for other DACs.
 - **True gapless:** consecutive tracks in the same format play through one uninterrupted stream.
 - **Locked pause:** the DAC stays locked on silence while paused, so there are no clicks or relocks.
@@ -71,7 +71,7 @@
 <td width="50%" valign="top">
 
 ### 🟢 Streaming & Remote
-- **Spotify Connect:** pick "HiFi Player" as a speaker in any Spotify app; it plays through the same ASIO / WASAPI output.
+- **Spotify Connect:** pick "HiFi Player" as a speaker in any Spotify app; it plays through the same exclusive output.
 - **Phone remote:** a browser remote on your Wi-Fi (scan a QR code, enter the PIN) with now playing, transport, queue and album browsing.
 - **Lossless internet radio:** Radio Paradise FLAC and more, played bit-perfect.
 - **AirPlay:** iPhones, iPads and Macs can play through HiFi Player.
@@ -91,6 +91,8 @@ Get the latest installer from the **[Releases page](../../releases)**: `HiFi Pla
 The setup wizard lets you install for just you or for all users, choose the folder, and add Start menu and desktop shortcuts. The app updates in place when you install a newer version.
 
 **Requirements:** Windows 10 or 11 (64-bit). For native DSD you need a DAC whose ASIO driver supports DSD (e.g. iFi, XMOS/Thesycon-based DACs).
+
+**On a Mac:** Apple silicon with macOS 11 or later. There is no ASIO on macOS, so DSD plays as DoP (or converted to PCM) and never as native DSD. While music plays, the DAC belongs to HiFi Player: other sounds go to another output, and the DAC goes back to its previous format and role when playback stops. If the signal path shows a "Mac volume", turn that device up to maximum in Audio MIDI Setup for bit-perfect playback.
 
 > [!TIP]
 > There is **no volume control in HiFi Player**, because a bit-perfect stream can't have one. Set the level on your DAC or amplifier, and start low.
@@ -117,7 +119,7 @@ Example: `DSF · DSD128 → None (native DSD128) → ASIO · iFi USB Audio Devic
 2. Open Spotify on your phone or PC, tap the **devices** icon and choose **HiFi Player**.
 3. The music plays through HiFi Player's output to your DAC, and the track, cover and controls appear in the app.
 
-Spotify sends Ogg Vorbis at 320 kbps to Connect devices; lossless is not available to third-party devices. Your login is stored encrypted with Windows DPAPI.
+Spotify sends Ogg Vorbis at 320 kbps to Connect devices; lossless is not available to third-party devices. Your login is stored encrypted with Windows DPAPI, or in the Keychain on a Mac.
 
 ---
 
@@ -133,13 +135,13 @@ The remote only sends commands; the music still plays from the PC straight to yo
 
 ## 🛠️ Build from Source
 
-**Requirements:** Rust (MSVC toolchain), Visual Studio C++ Build Tools, Node.js 20+.
+**Requirements:** Node.js 20+ and Rust, with Visual Studio C++ Build Tools (MSVC toolchain) on Windows or the Xcode command line tools on a Mac.
 
 ```powershell
 git clone https://github.com/ashenjay/hifiplayer.git
 cd hifiplayer\app
 npm install
-npx tauri build      # installer: target\release\bundle\nsis\
+npx tauri build      # installer: target\release\bundle\nsis\ (Mac: target/release/bundle/dmg/)
 npx tauri dev        # run with hot reload
 ```
 
@@ -151,6 +153,8 @@ cargo run --release -- play --output asio --device iFi "D:\Music\Album"
 cargo test --workspace
 ```
 
+To sign and notarise the Mac version, set `APPLE_SIGNING_IDENTITY` (a Developer ID Application certificate) and `APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_PATH` before `npx tauri build`. Tauri notarises the app but not the disk image: run `xcrun notarytool submit` and `xcrun stapler staple` on the `.dmg` before publishing it. Without a signature, macOS blocks the app on other Macs.
+
 <details>
 <summary><b>Project layout</b></summary>
 
@@ -158,7 +162,7 @@ cargo test --workspace
 |---|---|
 | `src/source/` | Decoding (symphonia), DSF/DFF readers, HTTP streams |
 | `src/dsd/` | DoP packing and DSD→PCM conversion |
-| `src/output/` | WASAPI Exclusive and ASIO (`asio/ffi.rs` is the raw driver interface) |
+| `src/output/` | WASAPI Exclusive, ASIO (`asio/ffi.rs` is the raw driver interface) and CoreAudio (`coreaudio.rs`) |
 | `src/engine.rs` | Playback path selection, fallbacks, gapless decoding |
 | `src/player.rs` | Queue and transport |
 | `src/library/` | Library database, folder scanning, tag reading |
