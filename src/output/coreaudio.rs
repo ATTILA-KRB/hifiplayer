@@ -44,6 +44,8 @@ const BUFFER_FRAMES_RANGE: u32 = fourcc(b"fsz#");
 const LATENCY: u32 = fourcc(b"ltnc");
 const SAFETY_OFFSET: u32 = fourcc(b"saft");
 const VOLUME_DB: u32 = fourcc(b"vold");
+const TRANSPORT: u32 = fourcc(b"tran");
+const DATA_SOURCE: u32 = fourcc(b"ssrc");
 const PHYSICAL_FORMAT: u32 = fourcc(b"pft ");
 const PHYSICAL_FORMATS: u32 = fourcc(b"pfta");
 const VIRTUAL_FORMAT: u32 = fourcc(b"sfmt");
@@ -442,6 +444,18 @@ fn attenuation(device: u32) -> Option<f32> {
         .min_by(f32::total_cmp)
 }
 
+/// What this kind of output does to the samples, if it is known to change them.
+/// A USB Bluetooth transmitter looks like any USB DAC, so it can't be told apart.
+fn alteration(transport: u32, source: Option<u32>) -> Option<&'static str> {
+    match &transport.to_be_bytes() {
+        // macOS tunes the built-in speakers; the headphone jack is left alone.
+        b"bltn" if source == Some(fourcc(b"ispk")) => Some("speaker processing"),
+        b"blue" | b"blea" => Some("Bluetooth compression"),
+        b"airp" => Some("AirPlay"),
+        _ => None,
+    }
+}
+
 fn set_buffer_frames(device: u32, rate: u32, buffer: BufferSize) -> u32 {
     let ms = match buffer {
         BufferSize::Small => 10,
@@ -588,6 +602,19 @@ impl Callback {
     }
 }
 
+/// USB devices sometimes answer "try again" (EAGAIN) right after they were
+/// taken over or switched to another rate, so one refusal is not final.
+fn start_with_retry(timeout: Duration, stopped: impl Fn() -> bool, mut start: impl FnMut() -> i32) -> i32 {
+    let mut status = start();
+    wait_until(timeout, || {
+        if status != 0 && !stopped() {
+            status = start();
+        }
+        status == 0 || stopped()
+    });
+    status
+}
+
 /// A started IOProc; dropping it stops the device before the callback's data goes away.
 struct Running {
     device: u32,
@@ -602,7 +629,8 @@ impl Running {
         if status != 0 || this.id.is_null() {
             bail!("cannot open the audio stream ({})", status_text(status));
         }
-        let status = unsafe { AudioDeviceStart(device, this.id) };
+        let stopped = || unsafe { (*this.callback).ctrl.stopped() };
+        let status = start_with_retry(Duration::from_secs(2), stopped, || unsafe { AudioDeviceStart(device, this.id) });
         if status != 0 {
             bail!("cannot start the device ({})", status_text(status));
         }
@@ -658,11 +686,15 @@ pub fn run(
     if let Some(db) = opened.volume_db {
         description += &format!(" · Mac volume {db:.1} dB");
     }
+    let altered_by = alteration(read(dev, TRANSPORT, SCOPE_GLOBAL).unwrap_or(0), read(dev, DATA_SOURCE, SCOPE_OUTPUT));
+    if let Some(what) = altered_by {
+        description += &format!(" · {what}");
+    }
     let _ = ready.send(Ok(OpenInfo {
         description,
         valid_bits: opened.layout.valid_bits(&opened.physical),
         locked_rate: read::<f64>(dev, NOMINAL_RATE, SCOPE_GLOBAL).map(|r| r.round() as u32),
-        attenuated: opened.volume_db.is_some(),
+        altered: opened.volume_db.is_some() || altered_by.is_some(),
     }));
 
     wait_for_prefill(&consumer, consumer.buffer().capacity() / 2, &ctrl);
@@ -782,6 +814,33 @@ mod tests {
             put(Layout::Float32, &mut b, v);
             assert_eq!(((f32::from_ne_bytes(b) * 8_388_608.0) as i32) << 8, v);
         }
+    }
+
+    #[test]
+    fn retries_a_device_that_is_not_ready() {
+        let ms = Duration::from_millis;
+        let mut calls = 0;
+        let status = start_with_retry(ms(500), || false, || {
+            calls += 1;
+            if calls < 3 { 35 } else { 0 }
+        });
+        assert_eq!((status, calls), (0, 3));
+        assert_eq!(start_with_retry(ms(20), || false, || 35), 35);
+        // Stop pressed meanwhile: give up at once.
+        let mut calls = 0;
+        assert_eq!(start_with_retry(ms(500), || true, || { calls += 1; 35 }), 35);
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn knows_outputs_that_change_the_samples() {
+        let of = |t: &[u8; 4], s: Option<&[u8; 4]>| alteration(fourcc(t), s.map(fourcc)).is_some();
+        assert!(of(b"bltn", Some(b"ispk")));
+        assert!(of(b"blue", None));
+        assert!(of(b"airp", None));
+        assert!(!of(b"bltn", Some(b"hdpn")));
+        assert!(!of(b"usb ", None));
+        assert!(!of(b"dprt", None));
     }
 
     #[test]
