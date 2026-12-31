@@ -179,7 +179,7 @@ pub fn run(
         ),
         valid_bits,
         locked_rate: Some(rate as u32),
-        attenuated: false,
+        altered: false,
     }));
 
     let client = opened.client;

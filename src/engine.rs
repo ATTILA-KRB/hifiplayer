@@ -354,7 +354,7 @@ pub fn start(index: usize, media: &Media, start_secs: f64, opts: &PlayOptions, n
                     Plan::Pcm { bits, .. } => output.info.valid_bits >= bits.min(32),
                     Plan::Native { .. } | Plan::Dop { .. } => true,
                     Plan::ToPcm { .. } => false,
-                } && !output.info.attenuated;
+                } && !output.info.altered;
                 let processing = if src_ch != plan.channels() {
                     format!("{} · front left/right of {src_ch} channels (device has fewer outputs)", plan.processing())
                 } else {

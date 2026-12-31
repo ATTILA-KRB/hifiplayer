@@ -92,7 +92,7 @@ The setup wizard lets you install for just you or for all users, choose the fold
 
 **Requirements:** Windows 10 or 11 (64-bit). For native DSD you need a DAC whose ASIO driver supports DSD (e.g. iFi, XMOS/Thesycon-based DACs).
 
-**On a Mac:** Apple silicon with macOS 11 or later. There is no ASIO on macOS, so DSD plays as DoP (or converted to PCM) and never as native DSD. While music plays, the DAC belongs to HiFi Player: other sounds go to another output, and the DAC goes back to its previous format and role when playback stops. If the signal path shows a "Mac volume", turn that device up to maximum in Audio MIDI Setup for bit-perfect playback.
+**On a Mac:** Apple silicon with macOS 11 or later. There is no ASIO on macOS, so DSD plays as DoP (or converted to PCM) and never as native DSD. While music plays, the DAC belongs to HiFi Player: other sounds go to another output, and the DAC goes back to its previous format and role when playback stops. If the signal path shows a "Mac volume", turn that device up to maximum in Audio MIDI Setup for bit-perfect playback. The built-in speakers, Bluetooth and AirPlay change the sound themselves, so they are never shown as bit-perfect. A USB Bluetooth transmitter looks like a USB DAC to the Mac, so HiFi Player can't tell that it compresses the sound.
 
 > [!TIP]
 > There is **no volume control in HiFi Player**, because a bit-perfect stream can't have one. Set the level on your DAC or amplifier, and start low.

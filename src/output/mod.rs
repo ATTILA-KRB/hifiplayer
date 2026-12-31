@@ -109,8 +109,9 @@ pub struct OpenInfo {
     pub valid_bits: u32,
     /// The rate the device reports it is running at (checked after opening).
     pub locked_rate: Option<u32>,
-    /// The system turns this device down, so samples may be scaled on the way.
-    pub attenuated: bool,
+    /// Samples change after they leave the player: the system turns the device
+    /// down, or the device processes or re-encodes them.
+    pub altered: bool,
 }
 
 pub struct RunningOutput {
