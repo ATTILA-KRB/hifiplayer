@@ -11,7 +11,7 @@ use hifiplayer::library::{self, Library};
 use hifiplayer::output::{self, Backend};
 
 #[derive(Parser)]
-#[command(name = "hifiplayer", version, about = "Bit-perfect player: WASAPI Exclusive, ASIO, native DSD and DoP")]
+#[command(name = "hifiplayer", version, about = "Bit-perfect player: WASAPI Exclusive, ASIO and CoreAudio, native DSD and DoP")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -19,14 +19,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// List WASAPI output devices and ASIO drivers with their capabilities
+    /// List output devices (and ASIO drivers) with their capabilities
     Devices,
     /// Play files, folders, or an album from the library
     Play {
         /// Output type
-        #[arg(short, long, value_enum, default_value_t = Backend::Wasapi)]
+        #[arg(short, long, value_enum, default_value_t = Backend::default())]
         output: Backend,
-        /// Device or ASIO driver name (part of the name is enough). WASAPI uses the Windows default if omitted.
+        /// Device or ASIO driver name (part of the name is enough). The system default is used if omitted (except with ASIO).
         #[arg(short, long)]
         device: Option<String>,
         /// How to play DSD files
@@ -98,9 +98,14 @@ fn main() {
 }
 
 fn devices() {
-    println!("Probing devices (ASIO drivers are opened briefly)...\n");
+    let mac = cfg!(target_os = "macos");
+    if !mac {
+        println!("Probing devices (ASIO drivers are opened briefly)...\n");
+    }
     let all = output::list_devices(true);
-    for (backend, title) in [(Backend::Wasapi, "WASAPI Exclusive"), (Backend::Asio, "ASIO")] {
+    let backends: &[_] =
+        if mac { &[(Backend::CoreAudio, "CoreAudio Exclusive")] } else { &[(Backend::Wasapi, "WASAPI Exclusive"), (Backend::Asio, "ASIO")] };
+    for &(backend, title) in backends {
         println!("{title}:");
         let mut any = false;
         for d in all.iter().filter(|d| d.backend == backend) {
@@ -112,7 +117,11 @@ fn devices() {
         }
         println!();
     }
-    println!("Example:  hifiplayer play --output asio --device \"iFi\" \"D:\\Music\\album\"");
+    if mac {
+        println!("Example:  hifiplayer play --device \"iFi\" ~/Music/album");
+    } else {
+        println!("Example:  hifiplayer play --output asio --device \"iFi\" \"D:\\Music\\album\"");
+    }
 }
 
 // ---- Library ---------------------------------------------------------------

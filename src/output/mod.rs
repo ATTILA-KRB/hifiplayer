@@ -1,4 +1,5 @@
-//! Bit-perfect audio outputs: WASAPI Exclusive and ASIO (with native DSD).
+//! Bit-perfect audio outputs: WASAPI Exclusive and ASIO (with native DSD) on
+//! Windows, CoreAudio in hog mode on macOS.
 //!
 //! Each output runs on its own thread (COM needs per-thread setup and ASIO
 //! drivers want a stable host thread). The engine feeds it through a
@@ -6,7 +7,11 @@
 //! - PCM / DoP: interleaved samples, left-justified 32-bit.
 //! - Native DSD: one DSD byte (MSB first) per slot, interleaved by channel.
 
+#[cfg(windows)]
 pub mod asio;
+#[cfg(target_os = "macos")]
+pub mod coreaudio;
+#[cfg(windows)]
 pub mod wasapi_out;
 
 use std::sync::Arc;
@@ -23,6 +28,15 @@ use rtrb::Consumer;
 pub enum Backend {
     Wasapi,
     Asio,
+    #[value(name = "coreaudio")]
+    CoreAudio,
+}
+
+impl Default for Backend {
+    /// The one that works with any device of this system.
+    fn default() -> Self {
+        if cfg!(target_os = "macos") { Backend::CoreAudio } else { Backend::Wasapi }
+    }
 }
 
 impl Backend {
@@ -30,6 +44,7 @@ impl Backend {
         match self {
             Backend::Wasapi => "wasapi",
             Backend::Asio => "asio",
+            Backend::CoreAudio => "coreaudio",
         }
     }
 }
@@ -94,6 +109,8 @@ pub struct OpenInfo {
     pub valid_bits: u32,
     /// The rate the device reports it is running at (checked after opening).
     pub locked_rate: Option<u32>,
+    /// The system turns this device down, so samples may be scaled on the way.
+    pub attenuated: bool,
 }
 
 pub struct RunningOutput {
@@ -124,8 +141,15 @@ pub fn start(
     let handle = thread::Builder::new()
         .name(format!("{backend:?}-output"))
         .spawn(move || match backend {
+            #[cfg(windows)]
             Backend::Wasapi => wasapi_out::run(device, format, consumer, ctrl, ready_tx),
+            #[cfg(windows)]
             Backend::Asio => asio::run(device, format, consumer, ctrl, ready_tx),
+            #[cfg(target_os = "macos")]
+            Backend::CoreAudio => coreaudio::run(device, format, consumer, ctrl, ready_tx),
+            // E.g. settings copied from another computer.
+            #[allow(unreachable_patterns)]
+            other => Err(anyhow!("{} output is not available on this system", other.as_str())),
         })?;
     match ready_rx.recv() {
         Ok(Ok(info)) => Ok(RunningOutput { info, handle }),
@@ -157,9 +181,19 @@ pub struct DeviceInfo {
 /// All playback devices. With `probe_asio`, ASIO drivers are opened briefly
 /// to read their capabilities (avoid that while ASIO is playing).
 pub fn list_devices(probe_asio: bool) -> Vec<DeviceInfo> {
-    let mut out = wasapi_out::list().unwrap_or_else(|e| {
-        vec![DeviceInfo { backend: Backend::Wasapi, name: "(error)".into(), details: e.to_string() }]
+    #[cfg(windows)]
+    let list = wasapi_out::list();
+    #[cfg(target_os = "macos")]
+    let list = coreaudio::list();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let list: Result<Vec<DeviceInfo>> = Ok(Vec::new());
+    #[allow(unused_mut)]
+    let mut out = list.unwrap_or_else(|e| {
+        vec![DeviceInfo { backend: Backend::default(), name: "(error)".into(), details: e.to_string() }]
     });
+    #[cfg(windows)]
     out.extend(asio::list(probe_asio));
+    #[cfg(not(windows))]
+    let _ = probe_asio;
     out
 }

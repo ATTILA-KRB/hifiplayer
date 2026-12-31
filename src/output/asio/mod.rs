@@ -635,6 +635,7 @@ fn stream(
         ),
         valid_bits,
         locked_rate,
+        attenuated: false,
     }));
     *opened = true;
 
