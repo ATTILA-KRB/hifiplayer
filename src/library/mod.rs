@@ -1,7 +1,7 @@
 //! Music library: watched folders, a SQLite catalogue of tracks and albums,
 //! cached cover art, and the queries the player and UI use.
 //!
-//! Stored in %LOCALAPPDATA%\hifiplayer (library.db and art\).
+//! Stored in the app's data folder (library.db and art\), see `settings::data_dir`.
 
 mod cue;
 mod extras;
@@ -214,10 +214,9 @@ pub struct Library {
 }
 
 impl Library {
-    /// Open the library in %LOCALAPPDATA%\hifiplayer.
+    /// Open the library in the app's data folder.
     pub fn open_default() -> Result<Self> {
-        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).context("LOCALAPPDATA is not set")?;
-        Self::open(&base.join("hifiplayer"))
+        Self::open(&crate::settings::data_dir()?)
     }
 
     pub fn open(dir: &Path) -> Result<Self> {
@@ -305,18 +304,27 @@ impl Library {
         for (root, f) in files.iter().filter(|(_, f)| f.cue) {
             let Some(sheet) = cue::parse(&f.path) else { continue };
             for t in &sheet.tracks {
-                let audio_key = clean_path(&t.file).to_lowercase();
+                let mut file = t.file.clone();
+                if cfg!(target_os = "macos")
+                    && !audio_stamp.contains_key(&clean_path(&file).to_lowercase())
+                    && let Ok(real) = std::fs::canonicalize(&file)
+                {
+                    // Accents can be stored decomposed on disk (HFS+, some NAS
+                    // shares) and composed in the cue sheet: same file, other text.
+                    file = real;
+                }
+                let audio_key = clean_path(&file).to_lowercase();
                 let Some(&(mtime, size)) = audio_stamp.get(&audio_key) else { continue };
                 covered.insert(audio_key);
                 items.push(Item {
                     root: root.clone(),
-                    key: format!("{}#{:02}", clean_path(&t.file), t.number),
-                    file: t.file.clone(),
+                    key: format!("{}#{:02}", clean_path(&file), t.number),
+                    file: file.clone(),
                     folder: f.path.parent().map(clean_path).unwrap_or_default(),
                     mtime: mtime.max(f.mtime),
                     size,
                     cue: Some(CueInfo {
-                        track: t.clone(),
+                        track: cue::CueTrack { file, ..t.clone() },
                         album: sheet.album.clone(),
                         album_artist: sheet.performer.clone(),
                         genre: sheet.genre.clone(),
@@ -961,10 +969,10 @@ mod tests {
 
     #[test]
     fn folder_titles() {
-        assert_eq!(folder_title(r"D:\Music\FLAC\VA_-_Hi-Res_Masters__Love_Songs"), "Hi-Res Masters: Love Songs");
-        assert_eq!(folder_title(r"D:\Music\FLAC\Hi-Res_Masters__Greatest_Hits_Ever\FLAC 24Bit"), "Hi-Res Masters: Greatest Hits Ever");
-        assert_eq!(folder_title(r"D:\Music\Pink Floyd - The Wall\CD2"), "Pink Floyd - The Wall");
-        assert_eq!(folder_title(r"D:\Music\X\Hi-Res Masters_ Greatest Hits Ever"), "Hi-Res Masters: Greatest Hits Ever");
+        assert_eq!(folder_title("/Music/FLAC/VA_-_Hi-Res_Masters__Love_Songs"), "Hi-Res Masters: Love Songs");
+        assert_eq!(folder_title("/Music/FLAC/Hi-Res_Masters__Greatest_Hits_Ever/FLAC 24Bit"), "Hi-Res Masters: Greatest Hits Ever");
+        assert_eq!(folder_title("/Music/Pink Floyd - The Wall/CD2"), "Pink Floyd - The Wall");
+        assert_eq!(folder_title("/Music/X/Hi-Res Masters_ Greatest Hits Ever"), "Hi-Res Masters: Greatest Hits Ever");
     }
 
     #[test]

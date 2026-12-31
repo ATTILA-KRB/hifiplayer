@@ -46,7 +46,7 @@ pub struct PlayOptions {
 
 impl Default for PlayOptions {
     fn default() -> Self {
-        Self { backend: Backend::Wasapi, device: None, dsd_mode: DsdMode::Auto, buffer: Default::default() }
+        Self { backend: Backend::default(), device: None, dsd_mode: DsdMode::Auto, buffer: Default::default() }
     }
 }
 
@@ -143,14 +143,15 @@ fn plans_for(format: SourceFormat, opts: &PlayOptions) -> Result<Vec<Plan>> {
                 .filter(|r| (rate / 8) % r == 0)
                 .map(|out_rate| Plan::ToPcm { dsd_rate: rate, channels, out_rate });
             let list = match (opts.dsd_mode, opts.backend) {
+                (DsdMode::Native, Backend::Asio) => vec![native],
                 (DsdMode::Native, Backend::Wasapi) => {
                     bail!("native DSD needs ASIO; use the ASIO output, or DoP with WASAPI")
                 }
-                (DsdMode::Native, Backend::Asio) => vec![native],
+                (DsdMode::Native, Backend::CoreAudio) => bail!("native DSD needs ASIO on Windows; use DoP on a Mac"),
                 (DsdMode::Dop, _) => vec![dop],
                 (DsdMode::Pcm, _) => to_pcm.collect(),
                 (DsdMode::Auto, Backend::Asio) => [native, dop].into_iter().chain(to_pcm).collect(),
-                (DsdMode::Auto, Backend::Wasapi) => [dop].into_iter().chain(to_pcm).collect(),
+                (DsdMode::Auto, _) => [dop].into_iter().chain(to_pcm).collect(),
             };
             Ok(list)
         }
@@ -353,7 +354,7 @@ pub fn start(index: usize, media: &Media, start_secs: f64, opts: &PlayOptions, n
                     Plan::Pcm { bits, .. } => output.info.valid_bits >= bits.min(32),
                     Plan::Native { .. } | Plan::Dop { .. } => true,
                     Plan::ToPcm { .. } => false,
-                };
+                } && !output.info.attenuated;
                 let processing = if src_ch != plan.channels() {
                     format!("{} · front left/right of {src_ch} channels (device has fewer outputs)", plan.processing())
                 } else {

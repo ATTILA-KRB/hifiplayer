@@ -124,7 +124,7 @@ function writePref(key: string, v: unknown) {
   }
 }
 
-/** Remembered on/off choice (this PC only). */
+/** Remembered on/off choice (this computer only). */
 export function useMeterPref(): [boolean, (on: boolean) => void] {
   const [on, setOn] = useState<boolean>(() => readPref('meters.on', false))
   return [on, (v) => { setOn(v); writePref('meters.on', v) }]

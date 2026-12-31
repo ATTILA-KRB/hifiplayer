@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_DEVICE, backendName } from '../platform'
 import { api, clock, currentItem, rateLabel, type DeviceInfo, type Repeat, type SleepTimer } from '../api'
 import { useNav } from '../nav'
 import { Cover, Icon } from './common'
@@ -80,7 +81,7 @@ function DeviceButton() {
     opts?.backend === d.backend && !!opts.device && d.name.toLowerCase().includes(opts.device.toLowerCase())
   return (
     <div className="sp-anchor" ref={anchor}>
-      <button className="icon-btn small-btn" title={`Output: ${opts?.device ?? 'Windows default'}`} onClick={() => setOpen((o) => !o)}>
+      <button className="icon-btn small-btn" title={`Output: ${opts?.device ?? DEFAULT_DEVICE}`} onClick={() => setOpen((o) => !o)}>
         {Icon.speaker}
       </button>
       {open && (
@@ -89,7 +90,7 @@ function DeviceButton() {
           {devices == null && <div className="muted small menu-note">Looking for devices…</div>}
           {devices?.map((d) => (
             <button key={d.backend + d.name} className={current(d) ? 'active' : ''} onClick={() => pick(d)} title={d.details}>
-              <span className="badge badge-cd">{d.backend === 'asio' ? 'ASIO' : 'WASAPI'}</span> {d.name}
+              <span className="badge badge-cd">{backendName(d.backend)}</span> {d.name}
             </button>
           ))}
         </div>

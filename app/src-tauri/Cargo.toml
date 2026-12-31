@@ -29,6 +29,11 @@ md5 = "0.8"
 socket2 = { version = "0.6", features = ["all"] }
 ureq = "3.5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

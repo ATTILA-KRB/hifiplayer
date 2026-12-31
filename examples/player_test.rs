@@ -1,6 +1,6 @@
 //! Drives the Player with the quiet test tones to check queue, gapless,
 //! pause, seek and next. Usage:
-//!   cargo run --release --example player_test -- <test-files dir> [asio-device]
+//!   cargo run --release --example player_test -- <test-files dir> [asio-device, or any output on a Mac]
 
 use std::path::Path;
 use std::thread::sleep;
@@ -28,7 +28,7 @@ fn main() {
     let dir = args.next().expect("test-files dir");
     let dir = Path::new(&dir);
     let opts = match args.next() {
-        Some(dev) => PlayOptions { backend: Backend::Asio, device: Some(dev), dsd_mode: DsdMode::Auto, buffer: Default::default() },
+        Some(dev) => PlayOptions { backend: if cfg!(windows) { Backend::Asio } else { Backend::default() }, device: Some(dev), dsd_mode: DsdMode::Auto, buffer: Default::default() },
         None => PlayOptions::default(),
     };
     let player = Player::new(opts);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BACKENDS, COMPUTER, backendTitle } from '../platform'
 import { api, clock, currentItem, type SpotifyStatus } from '../api'
 import { Cover, Loading } from '../components/common'
 import { useNav } from '../nav'
@@ -61,9 +62,9 @@ export function SpotifyCard() {
         </div>
       ) : (
         <ol className="howto small">
-          <li>Open Spotify on your phone or PC (signed in to the same account).</li>
+          <li>Open Spotify on your phone or {COMPUTER} (signed in to the same account).</li>
           <li>Tap the speaker / devices icon and choose <b>{status.deviceName}</b>.</li>
-          <li>Music plays through HiFi Player’s output ({'ASIO / WASAPI Exclusive'}) to your DAC.</li>
+          <li>Music plays through HiFi Player’s output ({BACKENDS.map(backendTitle).reverse().join(' / ')}) to your DAC.</li>
         </ol>
       )}
       <div className="muted small">

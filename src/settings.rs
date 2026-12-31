@@ -1,22 +1,43 @@
-//! App settings (plain JSON) and secrets such as streaming tokens, which are
-//! encrypted with Windows DPAPI so only the current Windows user can read them.
-//! Both live in %LOCALAPPDATA%\hifiplayer.
+//! App settings (plain JSON) and secrets such as streaming tokens. Secrets are
+//! encrypted with Windows DPAPI so only the current Windows user can read them,
+//! or kept in the login Keychain on a Mac.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::path::PathBuf;
-use std::ptr;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::PlayOptions;
 
+/// Where the app keeps its files: %LOCALAPPDATA%\hifiplayer on Windows,
+/// ~/Library/Application Support/hifiplayer on a Mac. Setting LOCALAPPDATA
+/// overrides it everywhere (used by the tests and examples).
 pub fn data_dir() -> Result<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).context("LOCALAPPDATA is not set")?;
+    let base = match std::env::var_os("LOCALAPPDATA") {
+        Some(dir) => PathBuf::from(dir),
+        None if cfg!(windows) => anyhow::bail!("LOCALAPPDATA is not set"),
+        None => {
+            let home = std::env::home_dir().context("cannot find the home folder")?;
+            home.join(if cfg!(target_os = "macos") { "Library/Application Support" } else { ".local/share" })
+        }
+    };
     let dir = base.join("hifiplayer");
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+/// This computer's name, as other devices on the network should see it.
+pub fn computer_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok());
+    #[cfg(not(target_os = "macos"))]
+    let name = std::env::var("COMPUTERNAME").ok();
+    name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -27,7 +48,7 @@ pub struct Settings {
     pub stream_quality: StreamQuality,
     pub remote: RemoteSettings,
     pub desktop: DesktopSettings,
-    /// Remembered DSD mode and buffer size per output device ("asio:Name" / "wasapi:Name").
+    /// Remembered DSD mode and buffer size per output device ("asio:Name" / "wasapi:Name" / "coreaudio:Name").
     pub devices: BTreeMap<String, DeviceProfile>,
     /// Played on instead when the chosen device is unplugged or busy.
     pub fallback: Option<PlayOptions>,
@@ -61,7 +82,7 @@ pub struct OnlineSettings {
 
 impl Default for OnlineSettings {
     fn default() -> Self {
-        let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into());
+        let host = computer_name().unwrap_or_else(|| if cfg!(target_os = "macos") { "Mac" } else { "PC" }.into());
         Self {
             lookup_info: true,
             lyrics: true,
@@ -196,46 +217,139 @@ impl Settings {
 pub struct Secrets;
 
 impl Secrets {
-    fn path() -> Result<PathBuf> {
-        Ok(data_dir()?.join("secrets.bin"))
-    }
-
-    fn load() -> BTreeMap<String, String> {
-        Self::path()
-            .ok()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|enc| dpapi::unprotect(&enc).ok())
-            .and_then(|plain| serde_json::from_slice(&plain).ok())
-            .unwrap_or_default()
-    }
-
     pub fn get(key: &str) -> Option<String> {
-        Self::load().remove(key)
+        store::load().ok()?.remove(key)
     }
 
     /// Set or (with `None`) delete a secret.
     pub fn set(key: &str, value: Option<&str>) -> Result<()> {
-        let mut all = Self::load();
-        match value {
-            Some(v) => all.insert(key.to_string(), v.to_string()),
-            None => all.remove(key),
-        };
-        let enc = dpapi::protect(&serde_json::to_vec(&all)?)?;
-        std::fs::write(Self::path()?, enc)?;
-        Ok(())
+        store::update(|all| {
+            match value {
+                Some(v) => all.insert(key.to_string(), v.to_string()),
+                None => all.remove(key),
+            };
+        })
     }
 
     /// Delete every secret whose key starts with `prefix` (e.g. "qobuz.").
     pub fn clear_prefix(prefix: &str) -> Result<()> {
-        let mut all = Self::load();
-        all.retain(|k, _| !k.starts_with(prefix));
-        std::fs::write(Self::path()?, dpapi::protect(&serde_json::to_vec(&all)?)?)?;
+        store::update(|all| all.retain(|k, _| !k.starts_with(prefix)))
+    }
+}
+
+/// All secrets in one encrypted file.
+#[cfg(windows)]
+mod store {
+    use super::*;
+
+    fn path() -> Result<PathBuf> {
+        Ok(data_dir()?.join("secrets.bin"))
+    }
+
+    pub fn load() -> Result<BTreeMap<String, String>> {
+        Ok(path()
+            .ok()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|enc| dpapi::unprotect(&enc).ok())
+            .and_then(|plain| serde_json::from_slice(&plain).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn update(change: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<()> {
+        let mut all = load()?;
+        change(&mut all);
+        std::fs::write(path()?, dpapi::protect(&serde_json::to_vec(&all)?)?)?;
         Ok(())
     }
 }
 
-mod dpapi {
+/// All secrets in one Keychain item, so macOS asks for access at most once.
+/// They are read once and kept in memory: `get` is called several times a second.
+#[cfg(target_os = "macos")]
+mod store {
+    use std::sync::Mutex;
+
+    use security_framework::passwords::{get_generic_password, set_generic_password};
+
     use super::*;
+
+    const SERVICE: &str = "HiFi Player";
+    const NOT_FOUND: i32 = -25300; // errSecItemNotFound
+
+    enum Cache {
+        Unread,
+        Ready(BTreeMap<String, String>),
+        /// The Keychain was locked or access was denied; don't keep asking.
+        Denied(String),
+    }
+
+    static CACHE: Mutex<Cache> = Mutex::new(Cache::Unread);
+
+    /// One item per data folder, so a test library never sees the real accounts.
+    fn account() -> Result<String> {
+        Ok(data_dir()?.to_string_lossy().into_owned())
+    }
+
+    fn read() -> Result<BTreeMap<String, String>> {
+        match get_generic_password(SERVICE, &account()?) {
+            Ok(plain) => serde_json::from_slice(&plain).context("the Keychain item is damaged"),
+            Err(e) if e.code() == NOT_FOUND => Ok(BTreeMap::new()),
+            Err(e) => Err(e).context("cannot read the Keychain"),
+        }
+    }
+
+    fn cached(cache: &mut Cache) -> Result<&mut BTreeMap<String, String>> {
+        if let Cache::Unread = cache {
+            *cache = match read() {
+                Ok(all) => Cache::Ready(all),
+                Err(e) => Cache::Denied(format!("{e:#}")),
+            };
+        }
+        match cache {
+            Cache::Ready(all) => Ok(all),
+            Cache::Denied(e) => Err(anyhow::anyhow!("{e}. Restart HiFi Player and allow access to use your accounts.")),
+            Cache::Unread => unreachable!("filled above"),
+        }
+    }
+
+    pub fn load() -> Result<BTreeMap<String, String>> {
+        cached(&mut CACHE.lock().unwrap()).cloned()
+    }
+
+    pub fn update(change: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<()> {
+        let mut cache = CACHE.lock().unwrap();
+        // Fails when the item couldn't be read, instead of overwriting it.
+        let current = cached(&mut cache)?;
+        let mut all = current.clone();
+        change(&mut all);
+        if all != *current {
+            set_generic_password(SERVICE, &account()?, &serde_json::to_vec(&all)?).context("cannot write to the Keychain")?;
+            *current = all;
+        }
+        Ok(())
+    }
+}
+
+/// No secure storage on this system: accounts are not remembered.
+#[cfg(not(any(windows, target_os = "macos")))]
+mod store {
+    use super::*;
+
+    pub fn load() -> Result<BTreeMap<String, String>> {
+        Ok(BTreeMap::new())
+    }
+
+    pub fn update(_change: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<()> {
+        anyhow::bail!("storing accounts is not supported on this system")
+    }
+}
+
+#[cfg(windows)]
+mod dpapi {
+    use std::ffi::c_void;
+    use std::ptr;
+
+    use anyhow::{Result, bail};
 
     #[repr(C)]
     struct Blob {

@@ -1,7 +1,7 @@
-//! Discord "Listening to" status through the Discord app's local IPC pipe.
+//! Discord "Listening to" status through the Discord app's local IPC pipe
+//! (a named pipe on Windows, a Unix socket elsewhere).
 //! Needs an application ID from discord.com/developers (free).
 
-use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 
 use anyhow::{Result, anyhow, bail};
@@ -21,15 +21,34 @@ pub struct Activity {
     pub end_ms: Option<i64>,
 }
 
+#[cfg(windows)]
+type Pipe = std::fs::File;
+#[cfg(unix)]
+type Pipe = std::os::unix::net::UnixStream;
+
+#[cfg(windows)]
+fn open_pipe(i: u32) -> Option<Pipe> {
+    std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok()
+}
+
+#[cfg(unix)]
+fn open_pipe(i: u32) -> Option<Pipe> {
+    let pipe = Pipe::connect(std::env::temp_dir().join(format!("discord-ipc-{i}"))).ok()?;
+    let timeout = Some(std::time::Duration::from_secs(5));
+    pipe.set_read_timeout(timeout).ok()?;
+    pipe.set_write_timeout(timeout).ok()?;
+    Some(pipe)
+}
+
 #[derive(Default)]
 pub struct Presence {
-    pipe: Option<File>,
+    pipe: Option<Pipe>,
     client_id: String,
     nonce: u64,
 }
 
 impl Presence {
-    fn frame(pipe: &mut File, op: u32, body: &Value) -> Result<Value> {
+    fn frame(pipe: &mut Pipe, op: u32, body: &Value) -> Result<Value> {
         let data = serde_json::to_vec(body)?;
         let mut msg = Vec::with_capacity(8 + data.len());
         msg.extend_from_slice(&op.to_le_bytes());
@@ -55,7 +74,7 @@ impl Presence {
 
     fn connect(&mut self, client_id: &str) -> Result<()> {
         for i in 0..10 {
-            if let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")) {
+            if let Some(mut pipe) = open_pipe(i) {
                 Self::frame(&mut pipe, 0, &json!({ "v": 1, "client_id": client_id }))?;
                 self.pipe = Some(pipe);
                 self.client_id = client_id.to_string();

@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "longDescription": "Bit-perfect music player for the Mac with exclusive CoreAudio output, DoP, a music library and Spotify Connect.",
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

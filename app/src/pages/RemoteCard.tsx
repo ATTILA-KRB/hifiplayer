@@ -1,4 +1,5 @@
 import QRCode from 'qrcode'
+import { COMPUTER, isMac } from '../platform'
 import { useEffect, useState } from 'react'
 import { api, type RemoteStatus } from '../api'
 import { Loading } from '../components/common'
@@ -31,7 +32,7 @@ export function RemoteCard() {
       <h2>Remote control</h2>
       <p className="muted">
         Control playback from your phone’s browser on the same Wi-Fi: now playing, play/pause, skip, seek, the queue and
-        your albums. Only commands travel over the network; the music still goes from this PC to your DAC.
+        your albums. Only commands travel over the network; the music still goes from this {COMPUTER} to your DAC.
       </p>
       <div className="actions">
         <button className={status.enabled ? '' : 'primary'} onClick={toggle}>
@@ -60,8 +61,17 @@ export function RemoteCard() {
             <div className="muted small" style={{ marginTop: 12 }}>Now Playing screen for a tablet or second screen</div>
             <div className="remote-url small">{status.url}/screen</div>
             <div className="muted small" style={{ marginTop: 10 }}>
-              If the phone can’t connect, allow HiFi Player through Windows Firewall for <b>private networks</b>{' '}
-              (Windows asks the first time the remote is turned on).
+              {isMac ? (
+                <>
+                  If the phone can’t connect, allow HiFi Player in System Settings → Privacy &amp; Security →{' '}
+                  <b>Local Network</b>, and in the firewall if it is on.
+                </>
+              ) : (
+                <>
+                  If the phone can’t connect, allow HiFi Player through Windows Firewall for <b>private networks</b>{' '}
+                  (Windows asks the first time the remote is turned on).
+                </>
+              )}
             </div>
           </div>
         </div>
