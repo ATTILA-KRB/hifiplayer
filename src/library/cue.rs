@@ -151,11 +151,11 @@ FILE "The Wall.flac" WAVE
     INDEX 00 03:17:40
     INDEX 01 03:19:37
 "#;
-        let s = parse_str(cue, Path::new(r"D:\Music")).unwrap();
+        let s = parse_str(cue, Path::new("Music")).unwrap();
         assert_eq!(s.album.as_deref(), Some("The Wall"));
         assert_eq!((s.genre.as_deref(), s.year), (Some("Rock"), Some(1979)));
         assert_eq!(s.tracks.len(), 2);
-        assert_eq!(s.tracks[0].file, Path::new(r"D:\Music\The Wall.flac"));
+        assert_eq!(s.tracks[0].file, Path::new("Music").join("The Wall.flac"));
         let t2_start = 3.0 * 60.0 + 19.0 + 37.0 / 75.0;
         assert_eq!(s.tracks[0].end, Some(t2_start));
         assert_eq!((s.tracks[1].start, s.tracks[1].end), (t2_start, None));

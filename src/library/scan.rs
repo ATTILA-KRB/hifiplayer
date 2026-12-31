@@ -109,6 +109,10 @@ pub fn walk(dir: &Path, out: &mut Vec<FoundFile>) {
     entries.sort_by_key(|e| e.path());
     for e in entries {
         let path = e.path();
+        // "._Song.flac" files hold macOS metadata, not audio.
+        if e.file_name().to_string_lossy().starts_with("._") {
+            continue;
+        }
         let Ok(meta) = e.metadata() else { continue };
         if meta.is_dir() {
             walk(&path, out);
