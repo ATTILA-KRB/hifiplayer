@@ -11,6 +11,7 @@ import { ErrorBox, Loading, useLoad } from '../components/common'
 import { useNav } from '../nav'
 import { RemoteCard } from './RemoteCard'
 import { OnlineCard } from './OnlineCard'
+import { BACKENDS, COMPUTER, DEFAULT_DEVICE, GLOBAL_MODS, backendName, backendTitle, isMac } from '../platform'
 import { ACCENTS, DEFAULT_APPEARANCE, THEMES, applyAppearance } from '../theme'
 import type { Appearance } from '../api'
 import { SpotifyCard } from './Spotify'
@@ -26,13 +27,13 @@ export function SettingsPage() {
       <StreamingSettings />
       <RemoteCard />
       <OnlineCard />
-      <WindowsSettings />
+      <SystemSettings />
       <About />
     </div>
   )
 }
 
-function WindowsSettings() {
+function SystemSettings() {
   const { toast } = useNav()
   const [settings] = useLoad(() => api.settings(), [])
   const [d, setD] = useState<DesktopSettings>()
@@ -51,11 +52,20 @@ function WindowsSettings() {
   )
   return (
     <section className="card">
-      <h2>Windows</h2>
-      <Toggle k="closeToTray" label="Keep playing in the tray when the window is closed" hint="Quit from the tray icon menu. Turn off to quit when you close the window." />
-      <Toggle k="startWithWindows" label="Start with Windows" hint="Starts minimised to the tray when you sign in." />
-      <Toggle k="globalHotkeys" label="Global hotkeys" hint="Ctrl+Alt+Space play/pause, Ctrl+Alt+← / → previous/next, even when HiFi Player is in the background." />
-      <p className="muted small">Keyboard media keys and the Windows media overlay (volume popup and lock screen) always work.</p>
+      <h2>{isMac ? 'Mac' : 'Windows'}</h2>
+      {isMac ? (
+        <>
+          <Toggle k="closeToTray" label="Keep playing when the window is closed" hint="Click the Dock icon to bring it back. Turn off to quit when you close the window." />
+          <Toggle k="startWithWindows" label="Open at login" hint="Starts hidden in the menu bar when you log in." />
+        </>
+      ) : (
+        <>
+          <Toggle k="closeToTray" label="Keep playing in the tray when the window is closed" hint="Quit from the tray icon menu. Turn off to quit when you close the window." />
+          <Toggle k="startWithWindows" label="Start with Windows" hint="Starts minimised to the tray when you sign in." />
+        </>
+      )}
+      <Toggle k="globalHotkeys" label="Global hotkeys" hint={`${GLOBAL_MODS} + Space play/pause, ${GLOBAL_MODS} + ← / → previous/next, even when HiFi Player is in the background.`} />
+      <p className="muted small">Keyboard media keys and {isMac ? 'Now Playing in Control Centre' : 'the Windows media overlay (volume popup and lock screen)'} always work.</p>
     </section>
   )
 }
@@ -122,13 +132,13 @@ function About() {
       <p>
         <b>HiFi Player™</b> {version ? `version ${version}` : ''}
         <br />
-        <span className="muted">Bit-perfect music player for Windows.</span>
+        <span className="muted">Bit-perfect music player for {isMac ? 'the Mac' : 'Windows'}.</span>
       </p>
       <p><button onClick={() => window.dispatchEvent(new Event('whats-new'))}>What's new</button></p>
       <p className="small muted">
         Copyright © 2026 HiFi Player Project. This program is free software: you can redistribute it and/or modify it
         under the terms of the GNU General Public License version 3. It comes with ABSOLUTELY NO WARRANTY. The licence
-        and the list of third-party components are installed next to the program (LICENSE.txt, THIRD_PARTY_NOTICES.md).
+        and the list of third-party components are {isMac ? 'inside the app' : 'installed next to the program'} (LICENSE.txt, THIRD_PARTY_NOTICES.md).
       </p>
       <p className="small muted">
         ASIO is a trademark of Steinberg Media Technologies GmbH. Spotify, Qobuz and TIDAL are trademarks of their
@@ -187,14 +197,14 @@ function AudioSettings() {
     <section className="card">
       <h2>Audio output</h2>
       <p className="muted">
-        Playback is bit-perfect: no Windows mixer, no volume change. Set the level on your DAC or amplifier.
+        Playback is bit-perfect: no {isMac ? 'system' : 'Windows'} mixer, no volume change. Set the level on your DAC or amplifier.
       </p>
       <div className="form-grid">
         <label>Output type</label>
         <div className="segmented">
-          {(['wasapi', 'asio'] as Backend[]).map((b) => (
+          {BACKENDS.map((b) => (
             <button key={b} className={opts.backend === b ? 'on' : ''} onClick={() => chooseDevice(b, null)}>
-              {b === 'wasapi' ? 'WASAPI Exclusive' : 'ASIO'}
+              {backendTitle(b)}
             </button>
           ))}
         </div>
@@ -202,7 +212,7 @@ function AudioSettings() {
         <label>Device</label>
         <div className="row">
           <select value={opts.device ?? ''} onChange={(e) => chooseDevice(opts.backend, e.target.value || null)}>
-            {opts.backend === 'wasapi' && <option value="">Windows default device</option>}
+            {opts.backend !== 'asio' && <option value="">{DEFAULT_DEVICE} device</option>}
             {opts.backend === 'asio' && !opts.device && <option value="">Choose an ASIO driver…</option>}
             {list.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
             {opts.device && !selected && <option value={opts.device}>{opts.device}</option>}
@@ -221,8 +231,8 @@ function AudioSettings() {
 
         <label>DSD playback</label>
         <select value={opts.dsd_mode} onChange={(e) => setOpts({ ...opts, dsd_mode: e.target.value as DsdMode })}>
-          <option value="auto">Automatic (native DSD → DoP → PCM)</option>
-          <option value="native" disabled={opts.backend !== 'asio'}>Native DSD (ASIO only)</option>
+          <option value="auto">Automatic ({isMac ? 'DoP → PCM' : 'native DSD → DoP → PCM'})</option>
+          {!isMac && <option value="native" disabled={opts.backend !== 'asio'}>Native DSD (ASIO only)</option>}
           <option value="dop">DoP (DSD over PCM)</option>
           <option value="pcm">Convert DSD to PCM</option>
         </select>
@@ -232,7 +242,7 @@ function AudioSettings() {
           <select value={opts.buffer ?? 'normal'} onChange={(e) => setOpts({ ...opts, buffer: e.target.value as BufferSize })}>
             <option value="small">Small (lowest latency)</option>
             <option value="normal">Normal</option>
-            <option value="large">Large (for dropouts on a busy PC)</option>
+            <option value="large">Large (for dropouts on a busy {COMPUTER})</option>
           </select>
           <div className="muted small">Remembered per device, together with the DSD setting. It never changes the sound.</div>
         </div>
@@ -243,7 +253,7 @@ function AudioSettings() {
             <option value="">Show an error</option>
             {(devices ?? []).map((d) => (
               <option key={d.backend + d.name} value={`${d.backend}|${d.name}`}>
-                Play on {d.name} ({d.backend === 'asio' ? 'ASIO' : 'WASAPI'})
+                Play on {d.name} ({backendName(d.backend)})
               </option>
             ))}
             {fallback && !(devices ?? []).some((d) => `${d.backend}|${d.name}` === fallbackKey) && (
@@ -325,8 +335,14 @@ function SelfTest({ onClose }: { onClose: () => void }) {
             <ul className="small">
               <li>Your DAC supports DoP (most DSD-capable USB DACs do; some only support native DSD via ASIO).</li>
               <li>The DAC's driver or control panel has no volume, EQ or "sound enhancement" turned on.</li>
-              <li>With WASAPI: turn off audio enhancements in the device's Windows sound properties.</li>
-              <li>With ASIO: try the manufacturer's own driver rather than a generic one.</li>
+              {isMac ? (
+                <li>The device's volume is at maximum in Audio MIDI Setup.</li>
+              ) : (
+                <>
+                  <li>With WASAPI: turn off audio enhancements in the device's Windows sound properties.</li>
+                  <li>With ASIO: try the manufacturer's own driver rather than a generic one.</li>
+                </>
+              )}
             </ul>
             <div className="actions">
               <button onClick={run}>Test again</button>
@@ -602,7 +618,7 @@ function QobuzCard({ account, onChange }: { account: AccountStatus; onChange: ()
           <label><span>Email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" /></label>
           <label><span>Password</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></label>
           <button type="submit" className="primary" disabled={busy || !email || !password}>{busy ? 'Logging in…' : 'Log in'}</button>
-          <div className="muted small">Your password is sent only to Qobuz; the app keeps just the login token, encrypted for your Windows account.</div>
+          <div className="muted small">Your password is sent only to Qobuz; the app keeps just the login token, {isMac ? 'in your Keychain' : 'encrypted for your Windows account'}.</div>
         </form>
       ) : null}
       {account.configured && !editCreds && (

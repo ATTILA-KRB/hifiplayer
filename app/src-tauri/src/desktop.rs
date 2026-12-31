@@ -1,5 +1,6 @@
-//! Windows integration: media keys and the system media overlay (SMTC), the
-//! tray icon, close-to-tray, start with Windows, and global hotkeys.
+//! Desktop integration: media keys and the system media overlay (SMTC on
+//! Windows, Now Playing on a Mac), the tray icon, close-to-tray, start at
+//! login, and global hotkeys.
 
 use std::time::Duration;
 
@@ -22,11 +23,42 @@ fn toggle_or(player: &Player, want_playing: bool) {
     }
 }
 
-/// Keyboard media keys + the Windows media overlay / lock screen.
+/// Cover art as a URL for the system media overlay.
+fn cover_url(art: String) -> Option<String> {
+    if art.starts_with("http") {
+        return Some(art);
+    }
+    if cfg!(windows) {
+        return Some(format!("file:///{}", art.replace('\\', "/")));
+    }
+    // "Application Support" has a space, so the path must be escaped. A
+    // missing file would reach the Mac's Now Playing panel as an empty image.
+    let path = std::path::Path::new(&art);
+    path.is_file().then(|| tauri::Url::from_file_path(path).ok()).flatten().map(String::from)
+}
+
+/// Objective-C calls from our own threads need a pool, or every update leaks.
+fn with_pool(f: impl FnOnce()) {
+    #[cfg(target_os = "macos")]
+    objc2::rc::autoreleasepool(|_| f());
+    #[cfg(not(target_os = "macos"))]
+    f();
+}
+
+/// Keyboard media keys + the system media overlay / lock screen.
 pub fn start_media_controls(app: &AppHandle, player: Player) {
-    let Some(window) = app.get_webview_window("main") else { return };
-    let Ok(hwnd) = window.hwnd() else { return };
-    let config = PlatformConfig { display_name: "HiFi Player", dbus_name: "hifiplayer", hwnd: Some(hwnd.0 as _) };
+    #[cfg(windows)]
+    let hwnd = {
+        let Some(window) = app.get_webview_window("main") else { return };
+        let Ok(hwnd) = window.hwnd() else { return };
+        Some(hwnd.0 as _)
+    };
+    #[cfg(not(windows))]
+    let hwnd = {
+        let _ = app;
+        None
+    };
+    let config = PlatformConfig { display_name: "HiFi Player", dbus_name: "hifiplayer", hwnd };
     let Ok(mut controls) = MediaControls::new(config) else { return };
 
     let p = player.clone();
@@ -59,15 +91,15 @@ pub fn start_media_controls(app: &AppHandle, player: Player) {
                 let key = item.map(|i| format!("{}|{:?}|{:?}", i.title, i.artist, i.art)).unwrap_or_default();
                 if key != last_key {
                     last_key = key;
-                    let cover = item.and_then(|i| i.art.clone()).map(|a| {
-                        if a.starts_with("http") { a } else { format!("file:///{}", a.replace('\\', "/")) }
-                    });
-                    let _ = controls.set_metadata(MediaMetadata {
-                        title: item.map(|i| i.title.as_str()),
-                        artist: item.and_then(|i| i.artist.as_deref()),
-                        album: item.and_then(|i| i.album.as_deref()),
-                        cover_url: cover.as_deref(),
-                        duration: st.duration.map(Duration::from_secs_f64),
+                    let cover = item.and_then(|i| i.art.clone()).and_then(cover_url);
+                    with_pool(|| {
+                        let _ = controls.set_metadata(MediaMetadata {
+                            title: item.map(|i| i.title.as_str()),
+                            artist: item.and_then(|i| i.artist.as_deref()),
+                            album: item.and_then(|i| i.album.as_deref()),
+                            cover_url: cover.as_deref(),
+                            duration: st.duration.map(Duration::from_secs_f64),
+                        });
                     });
                 }
                 let progress = Some(MediaPosition(Duration::from_secs_f64(st.position.max(0.0))));
@@ -80,7 +112,9 @@ pub fn start_media_controls(app: &AppHandle, player: Player) {
                 let status_key = format!("{:?}{}", st.status, st.position as u64 / 5);
                 if last_status.as_deref() != Some(status_key.as_str()) {
                     last_status = Some(status_key);
-                    let _ = controls.set_playback(playback);
+                    with_pool(|| {
+                        let _ = controls.set_playback(playback);
+                    });
                 }
             }
         })
@@ -99,7 +133,8 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-/// Tray icon with transport controls; left click shows the window.
+/// Tray icon with transport controls; left click shows the window (or the
+/// menu on a Mac, where that is what menu bar icons do).
 pub fn create_tray(app: &AppHandle, player: Player) -> tauri::Result<()> {
     let play = MenuItem::with_id(app, "toggle", "Play / Pause", true, None::<&str>)?;
     let next = MenuItem::with_id(app, "next", "Next", true, None::<&str>)?;
@@ -114,7 +149,7 @@ pub fn create_tray(app: &AppHandle, player: Player) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("HiFi Player")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "toggle" => p.send(Command::TogglePause),
             "next" => p.send(Command::Next),
@@ -124,6 +159,9 @@ pub fn create_tray(app: &AppHandle, player: Player) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
+            if cfg!(target_os = "macos") {
+                return;
+            }
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show_main(tray.app_handle());
             }
@@ -159,10 +197,18 @@ pub fn create_tray(app: &AppHandle, player: Player) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Ctrl+Alt, plus Cmd on a Mac: Ctrl+Option belongs to VoiceOver there, and
+/// Ctrl+Option+Space switches the keyboard layout.
+const HOTKEY_MODS: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::CONTROL.union(Modifiers::ALT).union(Modifiers::SUPER)
+} else {
+    Modifiers::CONTROL.union(Modifiers::ALT)
+};
+
 pub const HOTKEYS: [(Modifiers, Code, &str); 3] = [
-    (Modifiers::CONTROL.union(Modifiers::ALT), Code::Space, "Play / pause"),
-    (Modifiers::CONTROL.union(Modifiers::ALT), Code::ArrowRight, "Next track"),
-    (Modifiers::CONTROL.union(Modifiers::ALT), Code::ArrowLeft, "Previous track"),
+    (HOTKEY_MODS, Code::Space, "Play / pause"),
+    (HOTKEY_MODS, Code::ArrowRight, "Next track"),
+    (HOTKEY_MODS, Code::ArrowLeft, "Previous track"),
 ];
 
 /// Register or remove the global hotkeys.

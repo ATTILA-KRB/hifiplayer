@@ -29,6 +29,7 @@ mod desktop;
 mod dlna;
 mod presence;
 mod remote;
+#[cfg(windows)]
 mod taskbar;
 
 struct AppState {
@@ -915,7 +916,13 @@ fn set_fallback(state: State<'_, AppState>, fallback: Option<PlayOptions>) -> Re
 /// Open the ASIO driver's own control panel (buffer, clock and DSD settings).
 #[tauri::command]
 async fn asio_control_panel(device: Option<String>) -> Res<()> {
-    blocking(move || hifiplayer::output::asio::open_control_panel(device).map_err(anyhow_err)).await
+    #[cfg(windows)]
+    return blocking(move || hifiplayer::output::asio::open_control_panel(device).map_err(anyhow_err)).await;
+    #[cfg(not(windows))]
+    {
+        let _ = device;
+        Err("ASIO drivers only exist on Windows".into())
+    }
 }
 
 /// Bit-perfect self-test: plays a quiet DSD64 tone as DoP for a few seconds.
@@ -1156,6 +1163,7 @@ pub fn run() {
                 eprintln!("tray icon: {e}");
             }
             desktop::start_media_controls(app.handle(), player.clone());
+            #[cfg(windows)]
             taskbar::install(app.handle(), player.clone());
             background::start_history(app.handle(), player);
             background::watch_library(app.handle());
@@ -1288,12 +1296,18 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app")
-        .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                EXITING.store(true, std::sync::atomic::Ordering::Relaxed);
-                // Release ASIO/WASAPI cleanly so the DAC is free for other apps.
-                app.state::<AppState>().player.shutdown();
+        .run(|app, event| match event {
+            // Cmd+Q and "Quit" in the Dock go straight to Exit on a Mac.
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                if !EXITING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    // Release the output cleanly so the DAC is free for other apps.
+                    app.state::<AppState>().player.shutdown();
+                }
             }
+            // Click on the Dock icon while the window is hidden.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => desktop::show_main(app),
+            _ => {}
         });
 }
 

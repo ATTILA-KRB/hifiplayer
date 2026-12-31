@@ -123,7 +123,7 @@ impl Dlna {
         let server = Server::http(("0.0.0.0", s.dlna_port))
             .map_err(|e| format!("Could not open port {} (is another program using it?): {e}", s.dlna_port))?;
         let server = Arc::new(server);
-        let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+        let host = hifiplayer::settings::computer_name().unwrap_or_default();
         let device = |role: &str, kind, services| Device {
             uuid: uuid(&format!("{host}|{role}")),
             kind,
@@ -825,7 +825,8 @@ fn subscribe(req: Request, sh: &Shared, path: &str) -> std::io::Result<()> {
 }
 
 fn server_string() -> String {
-    format!("Windows/10 UPnP/1.0 HiFiPlayer/{VERSION}")
+    let os = if cfg!(target_os = "macos") { "macOS/11" } else { "Windows/10" };
+    format!("{os} UPnP/1.0 HiFiPlayer/{VERSION}")
 }
 
 fn last_change(service: &str, st: &PlayerState, rs: &RendererState) -> String {
@@ -1128,6 +1129,9 @@ fn ssdp(sh: Arc<Shared>, ip: Ipv4Addr, stop: Arc<AtomicBool>) {
         let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         // Windows' own SSDP service also uses port 1900.
         s.set_reuse_address(true)?;
+        // Other media apps may listen there too; macOS wants this to share it.
+        #[cfg(unix)]
+        s.set_reuse_port(true)?;
         s.bind(&SocketAddr::from(([0, 0, 0, 0], 1900)).into())?;
         s.join_multicast_v4(&group, &ip)?;
         s.set_read_timeout(Some(Duration::from_secs(1)))?;
@@ -1228,7 +1232,7 @@ mod tests {
 
 #[cfg(test)]
 mod end_to_end {
-    //! Run with: LOCALAPPDATA=<test library> HIFI_TEST_DEVICE=<asio device>
+    //! Run with: LOCALAPPDATA=<test library> HIFI_TEST_DEVICE=<asio device, or any output on a Mac>
     //!   cargo test --release -p hifiplayer-app dlna_end_to_end -- --ignored --nocapture
     use super::*;
     use hifiplayer::engine::{DsdMode, PlayOptions};
@@ -1273,7 +1277,8 @@ mod end_to_end {
     #[ignore]
     fn dlna_end_to_end() {
         let device = std::env::var("HIFI_TEST_DEVICE").ok();
-        let player = Player::new(PlayOptions { backend: Backend::Asio, device, dsd_mode: DsdMode::Auto, buffer: BufferSize::Normal });
+        let backend = if cfg!(windows) { Backend::Asio } else { Backend::default() };
+        let player = Player::new(PlayOptions { backend, device, dsd_mode: DsdMode::Auto, buffer: BufferSize::Normal });
         player.send(Command::SetRepeat(hifiplayer::player::Repeat::Off));
         player.send(Command::SetShuffle(false));
         let dlna = Dlna::new(player.clone());

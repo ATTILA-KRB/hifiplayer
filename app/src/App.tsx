@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ALT, GLOBAL_MODS, MOD, backendTitle, isMac, modKey } from './platform'
 import { api, currentItem, inTauri, listen, type Album, type PlayerState, type QueueItem } from './api'
 import { Icon } from './components/common'
 import { NowPlayingBar, nextRepeat } from './components/NowPlayingBar'
@@ -58,21 +59,23 @@ const sections: { view: View; label: string; icon: React.ReactNode; gap?: boolea
 const sameSection = (a: View, b: View) =>
   a.name === b.name && (a.name !== 'service' || (b.name === 'service' && a.service === b.service))
 
+const ANYWHERE = isMac ? 'in any app' : 'anywhere in Windows'
+
 const SHORTCUTS: [string, string][] = [
   ['Space', 'Play / pause'],
   ['← / →', 'Seek back / forward 10 s'],
-  ['Ctrl + ← / →', 'Previous / next track'],
+  [`${MOD} + ← / →`, 'Previous / next track'],
   ['S', 'Shuffle on / off'],
   ['R', 'Repeat: off → all → one'],
-  ['/ or Ctrl + F', 'Search'],
+  [`/ or ${MOD} + F`, 'Search'],
   ['Q', 'Queue'],
   ['N', 'Now playing'],
   ['F', 'TV mode (full screen)'],
   ['M', 'Mini player'],
-  ['Alt + ←', 'Back'],
+  [`${ALT} + ←`, 'Back'],
   ['?', 'Show / hide this list'],
-  ['Ctrl + Alt + Space', 'Play / pause (anywhere in Windows)'],
-  ['Ctrl + Alt + ← / →', 'Previous / next (anywhere in Windows)'],
+  [`${GLOBAL_MODS} + Space`, `Play / pause (${ANYWHERE})`],
+  [`${GLOBAL_MODS} + ← / →`, `Previous / next (${ANYWHERE})`],
   ['Media keys', 'Play / pause, next, previous'],
 ]
 
@@ -88,7 +91,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
             ))}
           </tbody>
         </table>
-        <div className="muted small">The “anywhere in Windows” shortcuts can be turned off in Settings → Windows.</div>
+        <div className="muted small">The “{ANYWHERE}” shortcuts can be turned off in Settings → {isMac ? 'Mac' : 'Windows'}.</div>
         <button onClick={onClose}>Close</button>
       </div>
     </div>
@@ -188,18 +191,19 @@ export default function App() {
         e.preventDefault()
         f()
       }
+      const mod = modKey(e)
       if (e.code === 'Space') run(() => api.command({ type: 'togglePause' }))
-      else if (e.ctrlKey && e.key === 'ArrowRight') run(() => api.command({ type: 'next' }))
-      else if (e.ctrlKey && e.key === 'ArrowLeft') run(() => api.command({ type: 'previous' }))
+      else if (mod && e.key === 'ArrowRight') run(() => api.command({ type: 'next' }))
+      else if (mod && e.key === 'ArrowLeft') run(() => api.command({ type: 'previous' }))
       else if (e.key === 'ArrowRight' && p) run(() => api.command({ type: 'seek', secs: p.position + 10 }))
       else if (e.key === 'ArrowLeft' && p) run(() => api.command({ type: 'seek', secs: Math.max(0, p.position - 10) }))
-      else if (k === 's' && !e.ctrlKey && p) run(() => api.command({ type: 'setShuffle', on: !p.shuffle }))
-      else if (k === 'r' && !e.ctrlKey && p) run(() => api.command({ type: 'setRepeat', mode: nextRepeat(p.repeat) }))
-      else if (e.key === '/' || (e.ctrlKey && k === 'f')) run(() => document.querySelector<HTMLInputElement>('.search input')?.focus())
-      else if (k === 'q' && !e.ctrlKey) run(() => go({ name: 'queue' }))
-      else if (k === 'n' && !e.ctrlKey) run(() => go({ name: 'nowPlaying' }))
-      else if (k === 'f' && !e.ctrlKey) run(() => setTv(true))
-      else if (k === 'm' && !e.ctrlKey && inTauri) run(() => api.openMiniPlayer())
+      else if (k === 's' && !mod && p) run(() => api.command({ type: 'setShuffle', on: !p.shuffle }))
+      else if (k === 'r' && !mod && p) run(() => api.command({ type: 'setRepeat', mode: nextRepeat(p.repeat) }))
+      else if (e.key === '/' || (mod && k === 'f')) run(() => document.querySelector<HTMLInputElement>('.search input')?.focus())
+      else if (k === 'q' && !mod) run(() => go({ name: 'queue' }))
+      else if (k === 'n' && !mod) run(() => go({ name: 'nowPlaying' }))
+      else if (k === 'f' && !mod) run(() => setTv(true))
+      else if (k === 'm' && !mod && inTauri) run(() => api.openMiniPlayer())
       else if (e.key === '?') run(() => setShowKeys((s) => !s))
     }
     window.addEventListener('keydown', onKey)
@@ -229,14 +233,14 @@ export default function App() {
             ))}
           </nav>
           <div className="sidebar-foot muted small">
-            {player?.options.backend === 'asio' ? 'ASIO' : 'WASAPI Exclusive'}
+            {backendTitle(player?.options.backend)}
             <div className="ellipsis">{player?.options.device ?? 'Default device'}</div>
           </div>
         </aside>
 
         <div className="main-col">
           <header className="topbar">
-            <button className="icon-btn" disabled={stack.length <= 1} onClick={back} title="Back (Alt+←)">{Icon.back}</button>
+            <button className="icon-btn" disabled={stack.length <= 1} onClick={back} title={`Back (${ALT}+←)`}>{Icon.back}</button>
             <form
               className="search"
               onSubmit={(e) => {

@@ -198,7 +198,7 @@ export interface SignalPath {
   locked_rate?: number | null
 }
 
-export type Backend = 'wasapi' | 'asio'
+export type Backend = 'wasapi' | 'asio' | 'coreaudio'
 export type DsdMode = 'auto' | 'native' | 'dop' | 'pcm'
 
 export type BufferSize = 'small' | 'normal' | 'large'

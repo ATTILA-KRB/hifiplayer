@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { api, listen, type Appearance } from './api'
+import { isMac } from './platform'
 
 export const THEMES: { id: string; name: string; swatch: [string, string] }[] = [
   { id: 'dark', name: 'Dark', swatch: ['#121214', '#222228'] },
   { id: 'light', name: 'Light', swatch: ['#f6f6f8', '#ffffff'] },
-  { id: 'system', name: 'Match Windows', swatch: ['#121214', '#f6f6f8'] },
+  { id: 'system', name: isMac ? 'Match macOS' : 'Match Windows', swatch: ['#121214', '#f6f6f8'] },
   { id: 'oled', name: 'Black (OLED)', swatch: ['#000000', '#141416'] },
   { id: 'midnight', name: 'Midnight blue', swatch: ['#0b1220', '#16213a'] },
 ]

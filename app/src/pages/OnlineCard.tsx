@@ -1,4 +1,5 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { COMPUTER } from '../platform'
 import { useEffect, useRef, useState } from 'react'
 import { api, inTauri, listen, type DlnaStatus, type OnlineSettings, type ScrobbleStatus } from '../api'
 import { useLoad } from '../components/common'
@@ -52,7 +53,7 @@ export function OnlineCard() {
       <Toggle
         k="discord"
         label="Show what I'm listening to on Discord"
-        hint="Your Discord profile shows “Listening to HiFi Player” with the track. Needs the Discord app running on this PC."
+        hint={`Your Discord profile shows “Listening to HiFi Player” with the track. Needs the Discord app running on this ${COMPUTER}.`}
       />
       {o.discord && (
         <details className="small" open={!!o.discordAppId}>
@@ -81,7 +82,7 @@ export function OnlineCard() {
       <Toggle
         k="dlnaRenderer"
         label="Let other apps play music through HiFi Player"
-        hint="Phones and NAS apps (BubbleUPnP, mconnect, Synology, …) see this PC as a speaker. Playback stays bit-perfect; volume stays on your DAC."
+        hint={`Phones and NAS apps (BubbleUPnP, mconnect, Synology, …) see this ${COMPUTER} as a speaker. Playback stays bit-perfect; volume stays on your DAC.`}
       />
       <Toggle
         k="dlnaServer"
